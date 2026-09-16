@@ -1,5 +1,5 @@
 
-Limit <- limit:( ParentheticalLimit / PlainLimit ) {
+Limit <- limit:( ParentheticalLimit / PlainLimit ) Parenthetical? {
 	debug("found limit %s\n", string(c.text))
 	return limit.(Limit), nil
 }

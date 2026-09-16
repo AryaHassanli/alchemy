@@ -55,7 +55,9 @@ Constraint <- cons:(Described / Any /  Range / Min / Max / LogicalConstraint / L
 	}
 }
 
-Parenthetical <- _ "(" (!")" .)+ ")" 
+Parenthetical <- _ "(==" ( ParentheticalContent / (!")" . ) )+ ")" 
+
+ParentheticalContent <- "(" (!")" .)* ")"
 
 
 

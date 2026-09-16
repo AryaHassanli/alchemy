@@ -250,6 +250,28 @@ var constraintTests = []constraintTest{
 		zapMin:     "1",
 	},
 	{
+		constraint: "1 to 100 (== 0.1°C to 10°C)",
+		asciiDoc:   "1 to 100",
+		min:        types.NewIntDataTypeExtreme(1, types.NumberFormatInt),
+		max:        types.NewIntDataTypeExtreme(100, types.NumberFormatInt),
+		zapMin:     "1",
+		zapMax:     "100",
+	},
+	{
+		constraint: "min 1 (== 0.01%)",
+		asciiDoc:   "min 1",
+		min:        types.NewIntDataTypeExtreme(1, types.NumberFormatInt),
+		zapMin:     "1",
+	},
+	{
+		constraint: "2600 (== 26.00°C)",
+		asciiDoc:   "2600",
+		min:        types.NewIntDataTypeExtreme(2600, types.NumberFormatInt),
+		max:        types.NewIntDataTypeExtreme(2600, types.NumberFormatInt),
+		zapMin:     "2600",
+		zapMax:     "2600",
+	},
+	{
 		constraint: "0, MinMeasuredValue to MaxMeasuredValue",
 		fields: stitchFieldSet(fieldSet{
 			{Name: "MinMeasuredValue", Constraint: mustParseConstraint("1 to MaxMeasuredValue-1")},
@@ -682,4 +704,161 @@ func TestConstraints(t *testing.T) {
 		}
 	}
 
+}
+
+func TestParentheticalAndComplexConstraints(t *testing.T) {
+	tests := []struct {
+		name       string
+		constraint string
+		expected   string
+	}{
+		{
+			name:       "simple range with annotation",
+			constraint: "1 to 100 (== 0.1°C to 10°C)",
+			expected:   "1 to 100",
+		},
+		{
+			name:       "math expression in parens without annotation",
+			constraint: "0 to (FragmentDuration / 2)",
+			expected:   "0 to (FragmentDuration / 2)",
+		},
+		{
+			name:       "math expression in parens with annotation",
+			constraint: "0 to (FragmentDuration / 2) (== 0 to half duration)",
+			expected:   "0 to (FragmentDuration / 2)",
+		},
+		{
+			name:       "logical expression without annotation",
+			constraint: "HoldTimeMin & min 10",
+			expected:   "(HoldTimeMin & min 10)",
+		},
+		{
+			name:       "logical expression with annotation",
+			constraint: "HoldTimeMin & min 10 (== combined min)",
+			expected:   "(HoldTimeMin & min 10)",
+		},
+		{
+			name:       "minOf with annotation",
+			constraint: "min minOf(5, MaxLimit) (== min of 5 or max)",
+			expected:   "min minOf(5, MaxLimit)",
+		},
+		{
+			name:       "maxOf with math expression and annotation",
+			constraint: "1 to maxOf(10, MaxVal + 5) (== complex range)",
+			expected:   "1 to maxOf(10, MaxVal + 5)",
+		},
+		{
+			name:       "list entry constraint with annotation",
+			constraint: "1 to 10[min 2] (== list of 1 to 10 entries)",
+			expected:   "1 to 10[min 2]",
+		},
+		{
+			name:       "comma union with individual annotations",
+			constraint: "0, 10 to 20 (== normal), 100 (== max)",
+			expected:   "0, 10 to 20, 100",
+		},
+		{
+			name:       "min constraint with percent annotation",
+			constraint: "min 1 (== 0.01%)",
+			expected:   "min 1",
+		},
+		{
+			name:       "max constraint with percent annotation",
+			constraint: "max 10000 (== 100.00%)",
+			expected:   "max 10000",
+		},
+		{
+			name:       "all with annotation",
+			constraint: "all (== any value)",
+			expected:   "all",
+		},
+		{
+			name:       "desc with annotation",
+			constraint: "desc (== see description)",
+			expected:   "desc",
+		},
+		{
+			name:       "nested parentheses in annotation",
+			constraint: "1 to 100 (== 0.1C to 10C (scaled))",
+			expected:   "1 to 100",
+		},
+		{
+			name:       "multiple nested parentheses in annotation",
+			constraint: "min 10 (== default (recommended) for device (type A))",
+			expected:   "min 10",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := TryParseString(tc.constraint)
+			if err != nil {
+				t.Fatalf("failed parsing %q: %v", tc.constraint, err)
+			}
+			as := c.ASCIIDocString(nil)
+			if as != tc.expected {
+				t.Errorf("ASCIIDocString(%q): expected %q, got %q", tc.constraint, tc.expected, as)
+			}
+		})
+	}
+
+	fallbackTests := []struct {
+		name     string
+		fallback string
+		expected string
+	}{
+		{
+			name:     "integer with temperature annotation",
+			fallback: "2600 (== 26.00°C)",
+			expected: "2600",
+		},
+		{
+			name:     "parenthetical integer with annotation",
+			fallback: "(2600) (== 26.00°C)",
+			expected: "2600",
+		},
+		{
+			name:     "MS with annotation",
+			fallback: "MS (== manufacturer specific)",
+			expected: "MS",
+		},
+		{
+			name:     "null with annotation",
+			fallback: "null (== not set)",
+			expected: "null",
+		},
+		{
+			name:     "boolean false with annotation",
+			fallback: "false (== default off)",
+			expected: "false",
+		},
+		{
+			name:     "percent integer with annotation",
+			fallback: "1 (== 0.01%)",
+			expected: "1",
+		},
+		{
+			name:     "fallback with nested parentheses",
+			fallback: "300 (== 5 minutes (300s))",
+			expected: "300",
+		},
+		{
+			name:     "fallback with unit clarification",
+			fallback: "2600 (== 26.00°C (78.8°F))",
+			expected: "2600",
+		},
+	}
+
+	for _, tc := range fallbackTests {
+		t.Run("fallback_"+tc.name, func(t *testing.T) {
+			l, err := TryParseLimit(tc.fallback)
+			if err != nil {
+				t.Fatalf("failed parsing fallback limit %q: %v", tc.fallback, err)
+			}
+			as := l.ASCIIDocString(nil)
+			if as != tc.expected {
+				t.Errorf("ASCIIDocString(%q): expected %q, got %q", tc.fallback, tc.expected, as)
+			}
+		})
+	}
 }
